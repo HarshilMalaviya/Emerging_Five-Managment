@@ -1,0 +1,69 @@
+package com.emerging_five.managment.service;
+
+
+
+import com.emerging_five.managment.dto.LoginRequestDto;
+import com.emerging_five.managment.entity.AuthenticationResponse;
+import com.emerging_five.managment.entity.Role;
+import com.emerging_five.managment.entity.User;
+import com.emerging_five.managment.repository.UserRepo;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import java.util.NoSuchElementException;
+
+
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class AuthenticationService {
+    private final UserRepo repository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
+    private final AuthenticationManager authenticationManager;
+
+    public AuthenticationResponse register(User request){
+        try {
+            User user=new User();
+            user.setEmail(request.getEmail());
+            user.setPassword(passwordEncoder.encode(request.getPassword()));
+            user.setRole(Role.valueOf("ADMIN"));
+            user = repository.save(user);
+            String token = jwtService.generateToken(user);
+            return new AuthenticationResponse(token);
+        } catch (DataIntegrityViolationException e) {
+            log.warn("Registration failed, email already exists: {}", request.getEmail());
+            throw new RuntimeException("User with this email already exists");
+        } catch (Exception e) {
+            log.error("Unexpected error during registration for email {}", request.getEmail(), e);
+            throw e;
+        }
+    }
+    public AuthenticationResponse authenticate(LoginRequestDto request){
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(
+                            request.getEmail(),
+                            request.getPassword()
+                    )
+            );
+        } catch (AuthenticationException ex) {
+            log.warn("Authentication failed for email {}: {}", request.getEmail(), ex.getMessage());
+            throw ex;
+        }
+
+        User user = repository.findByEmail(request.getEmail())
+                .orElseThrow(() -> new NoSuchElementException("User not found"));
+        String token = jwtService.generateToken(user);
+
+        return new AuthenticationResponse(token);
+
+    }
+}
